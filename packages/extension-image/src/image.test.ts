@@ -555,6 +555,28 @@ describe('extension-image', () => {
   })
 
   describe('markdown', () => {
+    it.each(['Press ] to indent', 'Open [', 'Nested [[links]]'])(
+      'keeps an image whose alt text is %j after a round trip',
+      alt => {
+        editor = new Editor({
+          extensions: [Document, Paragraph, Text, Image, Markdown],
+          content: {
+            type: 'doc',
+            content: [{ type: 'image', attrs: { src: 'keys.png', alt } }],
+          },
+        })
+
+        editor.commands.setContent(editor.getMarkdown(), { contentType: 'markdown' })
+
+        expect(editor.getJSON().content).toEqual([
+          {
+            type: 'image',
+            attrs: expect.objectContaining({ src: 'keys.png', alt }),
+          },
+        ])
+      },
+    )
+
     it('keeps an image whose title contains quotes and a backslash after a round trip', () => {
       editor = new Editor({
         extensions: [Document, Paragraph, Text, Image, Markdown],

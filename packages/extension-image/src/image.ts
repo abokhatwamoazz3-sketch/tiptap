@@ -143,7 +143,8 @@ export const Image = Node.create<ImageOptions>({
 
   renderMarkdown: node => {
     const src = node.attrs?.src ?? ''
-    const alt = node.attrs?.alt ?? ''
+    // Marked only unescapes \[ and \] in alt text, so escape brackets to keep the image on the next parse
+    const alt = String(node.attrs?.alt ?? '').replace(/[[\]]/g, '\\$&')
     const title = String(node.attrs?.title ?? '').replace(/["\\]/g, '\\$&')
 
     return title ? `![${alt}](${src} "${title}")` : `![${alt}](${src})`
