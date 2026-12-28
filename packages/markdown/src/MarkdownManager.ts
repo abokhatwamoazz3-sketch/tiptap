@@ -909,10 +909,15 @@ export class MarkdownManager {
         }
       }
 
-      // For non-text nodes, recursively apply to content
+      // Inline leaf nodes (atoms such as mentions) carry the mark themselves
+      if (!node.content) {
+        const newMark = attrs ? { type: markType, attrs } : { type: markType }
+        return { ...node, marks: [...(node.marks || []), newMark] }
+      }
+
       return {
         ...node,
-        content: node.content ? this.applyMarkToContent(markType, node.content, attrs) : undefined,
+        content: this.applyMarkToContent(markType, node.content, attrs),
       }
     })
   } /**
@@ -1472,6 +1477,79 @@ export class MarkdownManager {
         })
 
         result.set(index, (result.get(index) ?? '') + leadingWhitespace + textContent)
+      } else if (
+        node.type !== 'hardBreak' &&
+        (node.marks || []).length > 0 &&
+        !(node.marks || []).some(mark => this.codeTypes.has(mark.type))
+      ) {
+        // An inline atom that carries marks stays inside them, so `**a [[x]] b**` keeps one run
+        const nodeMarks = new Map((node.marks || []).map(mark => [mark.type, mark]))
+        const marksToCloseBefore = new Map(
+          Array.from(activeMarks.entries()).filter(
+            ([type, mark]) =>
+              !attrsEqual(nodeMarks.get(type)?.attrs, mark.attrs) || !nodeMarks.has(type),
+          ),
+        )
+        const beforeClosing = closeMarksBeforeNode(marksToCloseBefore, (markType, mark) => {
+          return this.getMarkClosing(
+            markType,
+            mark,
+            markOpeningModes.get(markType),
+            markSpanTexts[i - 1]?.get(markType),
+          )
+        })
+        Array.from(activeMarks.keys()).forEach(markType => {
+          if (
+            !nodeMarks.has(markType) ||
+            !attrsEqual(nodeMarks.get(markType)?.attrs, activeMarks.get(markType)?.attrs)
+          ) {
+            activeMarks.delete(markType)
+            markOpeningModes.delete(markType)
+          }
+        })
+
+        let beforeOpening = ''
+        nodeMarks.forEach((mark, markType) => {
+          if (activeMarks.has(markType)) {
+            return
+          }
+          const openingMode = reopenWithHtmlOnNextOpen.has(markType) ? 'html' : 'markdown'
+          beforeOpening += this.getMarkOpening(
+            markType,
+            mark,
+            openingMode,
+            markSpanTexts[i]?.get(markType),
+          )
+          markOpeningModes.set(markType, openingMode)
+          reopenWithHtmlOnNextOpen.delete(markType)
+          activeMarks.set(markType, mark)
+        })
+
+        const nodeContent = this.renderNodeToMarkdown(node, parentNode, index, level)
+
+        let afterClosing = ''
+        Array.from(activeMarks.keys())
+          .reverse()
+          .forEach(markType => {
+            const mark = activeMarks.get(markType)
+            const continues = nextNode?.marks?.some(
+              (nextMark: { type: string; attrs?: Record<string, any> }) =>
+                nextMark.type === markType && attrsEqual(nextMark.attrs, mark.attrs),
+            )
+            if (continues) {
+              return
+            }
+            afterClosing += this.getMarkClosing(
+              markType,
+              mark,
+              markOpeningModes.get(markType),
+              markSpanTexts[i]?.get(markType),
+            )
+            activeMarks.delete(markType)
+            markOpeningModes.delete(markType)
+          })
+
+        result.set(index, beforeClosing + beforeOpening + nodeContent + afterClosing)
       } else {
         // For non-text nodes, close all active marks before rendering, then reopen after
         // Only reopen marks that the node itself carries — marks don't skip over inline atoms.

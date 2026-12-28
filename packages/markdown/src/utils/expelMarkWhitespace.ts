@@ -24,8 +24,9 @@ export function expelMarkWhitespace(nodes: JSONContent[]) {
 
     for (const piece of orderedPieces) {
       const { node } = piece
-      const marks = node.type === 'text' ? (node.marks ?? []) : []
-      if (!marks.length || node.text?.trim()) {
+      // A marked inline atom (not a hard break) is content, like non-blank text
+      const marks = node.type === 'hardBreak' ? [] : (node.marks ?? [])
+      if (!marks.length || node.type !== 'text' || node.text?.trim()) {
         continuing = marks
         continue
       }
